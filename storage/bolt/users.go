@@ -21,17 +21,17 @@ type usersBackend struct {
 func (st usersBackend) GetBy(i interface{}) (user *users.User, err error) {
 	user = &users.User{}
 
-	var arg string
-	switch i.(type) {
+	switch i := i.(type) {
 	case uint:
-		arg = "ID"
+		err = st.db.One("ID", i, user)
 	case string:
-		arg = "Username"
+		// Usernames are case-insensitive, so logging in as "IVAN", "Ivan"
+		// or "ivan" resolves to the same stored user.
+		pattern := "(?i)^" + regexp.QuoteMeta(i) + "$"
+		err = st.db.Select(q.Re("Username", pattern)).First(user)
 	default:
 		return nil, fberrors.ErrInvalidDataType
 	}
-
-	err = st.db.One(arg, i, user)
 
 	if err != nil {
 		if errors.Is(err, storm.ErrNotFound) {
@@ -80,6 +80,14 @@ func (st usersBackend) Update(user *users.User, fields ...string) error {
 	}
 
 	for _, field := range fields {
+		if field == "Username" && user.Username != "" {
+			if existing, err := st.GetBy(user.Username); err == nil && existing.ID != user.ID {
+				return fberrors.ErrExist
+			}
+		}
+	}
+
+	for _, field := range fields {
 		userField := reflect.ValueOf(user).Elem().FieldByName(field)
 		if !userField.IsValid() {
 			return fmt.Errorf("invalid field: %s", field)
@@ -94,6 +102,12 @@ func (st usersBackend) Update(user *users.User, fields ...string) error {
 }
 
 func (st usersBackend) Save(user *users.User) error {
+	if user.Username != "" {
+		if existing, err := st.GetBy(user.Username); err == nil && existing.ID != user.ID {
+			return fberrors.ErrExist
+		}
+	}
+
 	err := st.db.Save(user)
 	if errors.Is(err, storm.ErrAlreadyExists) {
 		return fberrors.ErrExist

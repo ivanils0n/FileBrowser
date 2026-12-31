@@ -1,0 +1,56 @@
+name: Publicar imagem Docker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - "Dockerfile.custom"
+      - ".github/workflows/docker.yml"
+      - "scripts/gerar-icones.py"
+      - "frontend/**"
+      - "settings/**"
+      - "storage/**"
+      - "auth/**"
+      - "http/**"
+      - "users/**"
+      - "cmd/**"
+      - "go.mod"
+      - "go.sum"
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGEM: ghcr.io/ivanils0n/filebrowser-custom
+  VERSAO: "1.7"
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+
+      - name: Gerar icones iguais ao logo da tela de login
+        run: |
+          python3 -m pip install --quiet Pillow
+          python3 scripts/gerar-icones.py
+
+      - name: Entrar no registro de imagens do GitHub
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Gerar e publicar a imagem
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.custom
+          push: true
+          tags: |
+            ${{ env.IMAGEM }}:${{ env.VERSAO }}
+            ${{ env.IMAGEM }}:latest

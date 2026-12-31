@@ -1,0 +1,35 @@
+FROM node:24-alpine AS frontend
+WORKDIR /src/frontend
+RUN corepack enable
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY frontend/ ./
+RUN pnpm run build
+
+FROM golang:1.25-alpine AS backend
+WORKDIR /src
+COPY . ./
+COPY --from=frontend /src/frontend/dist ./frontend/dist
+RUN go test ./storage/bolt/ ./settings/ ./users/
+RUN CGO_ENABLED=0 go build -ldflags='-s -w' -o /filebrowser .
+
+FROM alpine:3.23 AS fetcher
+RUN apk update && apk --no-cache add ca-certificates mailcap tini-static && wget -O /JSON.sh https://raw.githubusercontent.com/dominictarr/JSON.sh/0d5e5c77365f63809bf6e77ef44a1f34b0e05840/JSON.sh
+
+FROM busybox:1.37.0-musl
+ENV UID=1000
+ENV GID=1000
+RUN addgroup -g $GID user && adduser -D -u $UID -G user user
+COPY --chown=user:user --from=backend /filebrowser /bin/filebrowser
+COPY --chown=user:user docker/common/ /
+COPY --chown=user:user docker/alpine/ /
+COPY --chown=user:user --from=fetcher /sbin/tini-static /bin/tini
+COPY --from=fetcher /JSON.sh /JSON.sh
+COPY --from=fetcher /etc/ca-certificates.conf /etc/ca-certificates.conf
+COPY --from=fetcher /etc/ssl /etc/ssl
+RUN mkdir -p /config /database /srv && chown -R user:user /config /database /srv && chmod +x /healthcheck.sh
+HEALTHCHECK --start-period=2s --interval=5s --timeout=3s CMD /healthcheck.sh
+USER user
+VOLUME /srv /config /database
+EXPOSE 80
+ENTRYPOINT [ "tini", "--", "/init.sh" ]

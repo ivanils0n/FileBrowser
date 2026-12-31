@@ -48,3 +48,36 @@ func TestGetByScopeCaseInsensitive(t *testing.T) {
 		}
 	}
 }
+
+// Usernames must resolve case-insensitively at login, and a second user
+// whose name differs only in letter case must not be created.
+func TestGetByUsernameCaseInsensitive(t *testing.T) {
+	db, err := storm.Open(filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	st, err := NewStorage(db)
+	if err != nil {
+		t.Fatalf("new storage: %v", err)
+	}
+	if err := st.Users.Save(&users.User{Username: "Ivanilson", Password: "pw", Scope: "/users/Ivanilson"}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	for _, name := range []string{"Ivanilson", "ivanilson", "IVANILSON", "IvAnIlSoN"} {
+		u, err := st.Users.Get(".", false, name)
+		if err != nil {
+			t.Errorf("Get(%q) unexpected error: %v", name, err)
+			continue
+		}
+		if u.Username != "Ivanilson" {
+			t.Errorf("Get(%q) returned %q, want Ivanilson", name, u.Username)
+		}
+	}
+
+	if err := st.Users.Save(&users.User{Username: "IVANILSON", Password: "pw", Scope: "/users/outro"}); !errors.Is(err, fberrors.ErrExist) {
+		t.Errorf("saving a username differing only in case: expected ErrExist, got %v", err)
+	}
+}

@@ -39,7 +39,9 @@ func (s *Storage) Get() (*Settings, error) {
 		set.LogoutPage = DefaultLogoutPage
 	}
 
-	if set.MinimumPasswordLength == 0 {
+	// The minimum password length is 6, including for databases created
+	// when the default was higher.
+	if set.MinimumPasswordLength == 0 || set.MinimumPasswordLength > DefaultMinimumPasswordLength {
 		set.MinimumPasswordLength = DefaultMinimumPasswordLength
 	}
 
